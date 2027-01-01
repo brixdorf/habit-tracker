@@ -16,10 +16,10 @@ export function Notes({ notes, onCreate, onSave, onDelete, onPin, onReorder }) {
   }
 
   return (
-    <section>
+    <section className="mx-auto w-full max-w-2xl text-center">
       <h2 className="mb-3 text-lg font-bold">Notes</h2>
 
-      <form onSubmit={handleAdd} className="mb-4 flex max-w-xl gap-2">
+      <form onSubmit={handleAdd} className="mb-4 flex gap-2">
         <input
           type="text"
           value={draft}
@@ -47,7 +47,7 @@ export function Notes({ notes, onCreate, onSave, onDelete, onPin, onReorder }) {
               strategy={rectSortingStrategy}
               onReorder={(ids) => onReorder(pinned, ids)}
             >
-              <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] items-start gap-2">
+              <ul className="flex flex-wrap items-start justify-center gap-2">
                 {group.map((note) => (
                   <NoteCard key={note.id} note={note} onSave={onSave} onDelete={onDelete} onPin={onPin} />
                 ))}
@@ -73,7 +73,7 @@ function NoteCard({ note, onSave, onDelete, onPin }) {
   return (
     <li
       {...itemProps}
-      className="rounded-surface border border-line bg-surface p-2 data-dragging:relative data-dragging:z-10 data-dragging:opacity-90"
+      className="w-full rounded-surface border border-line bg-surface p-2 text-left md:w-[calc(50%-0.25rem)] data-dragging:relative data-dragging:z-10 data-dragging:opacity-90"
     >
       {editing ? (
         <textarea

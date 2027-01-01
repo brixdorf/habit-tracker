@@ -6,8 +6,6 @@ import { NoHabits } from './NoHabits.jsx';
 import { Progress } from './Progress.jsx';
 import { dayNumber, monthDays, weekday } from '../dates.js';
 
-const band = (week) => (week % 2 ? 'bg-band' : 'bg-surface');
-
 export function MonthTable({ habits, month, today, view, saving, onCheck, onEdit, onReorder, onNewHabit }) {
   const scroller = useRef(null);
   const days = monthDays(month);
@@ -44,12 +42,12 @@ export function MonthTable({ habits, month, today, view, saving, onCheck, onEdit
               <th scope="col" className="sticky left-0 z-20 bg-surface max-md:hidden md:w-72">
                 <span className="sr-only">Habit</span>
               </th>
-              {days.map(({ date, week }) => (
+              {days.map((date) => (
                 <th
                   key={date}
                   scope="col"
                   data-today={date === today || undefined}
-                  className={`py-2 text-xs leading-tight font-medium text-muted md:w-8 ${band(week)}`}
+                  className="py-2 text-xs leading-tight font-medium text-muted md:w-8"
                 >
                   <span
                     className={`mx-auto flex w-fit min-w-7 flex-col items-center rounded-control px-0.5 py-1 ${
@@ -114,13 +112,10 @@ function HabitRow({ habit, days, today, saving, onCheck, onEdit }) {
           </button>
         </span>
       </th>
-      {days.map(({ date, week }, i) => {
+      {days.map((date) => {
         const done = checked.has(date);
         const open = date >= habit.firstOpen && date <= habit.lastOpen;
         const isSaving = saving.has(`${habit.id} ${date}`);
-        // Done days next to each other join into one bar.
-        const joinsLeft = done && checked.has(days[i - 1]?.date);
-        const joinsRight = done && checked.has(days[i + 1]?.date);
 
         let look = 'bg-line/50 text-muted';
         if (done) look = 'habit-fill';
@@ -128,7 +123,7 @@ function HabitRow({ habit, days, today, saving, onCheck, onEdit }) {
         else if (open) look = 'border border-edge text-muted hover:bg-line';
 
         return (
-          <td key={date} className={`h-13 p-0 md:h-14 ${band(week)}`}>
+          <td key={date} className="h-13 p-0 md:h-14">
             <button
               type="button"
               // Older versions accepted checks on future days, so those can still be removed.
@@ -137,10 +132,9 @@ function HabitRow({ habit, days, today, saving, onCheck, onEdit }) {
               aria-busy={isSaving}
               aria-label={`${habit.name} on ${date}`}
               onClick={() => onCheck(habit, date, !done)}
-              className={`flex h-11 touch-manipulation items-center justify-center text-sm font-semibold md:h-9 ${look} ${
-                joinsLeft ? '' : 'ml-0.5 rounded-l-control'
-              } ${joinsRight ? '' : 'mr-0.5 rounded-r-control'} ${isSaving ? 'habit-saving' : ''}`}
-              style={{ width: `calc(100% - ${(!joinsLeft + !joinsRight) * 2}px)` }}
+              className={`mx-auto flex h-11 w-[calc(100%-4px)] touch-manipulation items-center justify-center rounded-control text-sm font-semibold md:h-9 ${look} ${
+                isSaving ? 'habit-saving' : ''
+              }`}
             >
               <span className="md:hidden">{dayNumber(date)}</span>
               {done && <Icon name="check" className="size-4 max-md:hidden" strokeWidth={3} />}

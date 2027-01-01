@@ -14,13 +14,8 @@ export function addMonths(month, delta) {
   return d.toISOString().slice(0, 7);
 }
 
-// Each day of the month with the number of its week, where weeks start on Monday.
 export function monthDays(month) {
-  const first = asUTC(`${month}-01`);
-  const total = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
-  const offset = (first.getUTCDay() + 6) % 7;
-  return Array.from({ length: total }, (_, i) => ({
-    date: `${month}-${String(i + 1).padStart(2, '0')}`,
-    week: Math.floor((i + offset) / 7),
-  }));
+  const [year, number] = month.split('-').map(Number);
+  const total = new Date(Date.UTC(year, number, 0)).getUTCDate();
+  return Array.from({ length: total }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`);
 }
