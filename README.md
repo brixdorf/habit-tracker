@@ -2,10 +2,16 @@
 
 A single-user habit tracker web app. Track daily habits across months in a grid view, set monthly goals, archive habits you no longer track, and keep month-scoped notes.
 
+![The month table on a laptop](e2e/screens/laptop-month-light.png)
+
+<img src="e2e/screens/phone-today-light.png" width="260" alt="Today on a phone"> <img src="e2e/screens/phone-month-dark.png" width="260" alt="The month on a phone in the dark theme">
+
 ## Features
 
-- Month-view grid with a row per habit and a column per day
-- Per-habit monthly goals with a live achieved count
+- On a phone, the app opens on today, with one large button per habit
+- Month table with a row per habit and a column per day, where days done in a row join into one bar
+- Per-habit monthly goals, with a live count that shows if the habit is on track for the goal
+- A check shows only after the server saved it, and future days are locked
 - Full Month habits, which only count a month as achieved when done every day the habit was active (from its creation day, through its archive day)
 - Archiving habits (one-way, keeps historical data, prorates the goal for the archive month)
 - Drag-and-drop reordering for habits and notes
@@ -17,20 +23,19 @@ A single-user habit tracker web app. Track daily habits across months in a grid 
 ## Tech stack
 
 - **Backend**: Node.js, Express 5, SQLite via better-sqlite3, express-session with a custom SQLite session store
-- **Frontend**: React 19, Vite, Tailwind CSS v4, dnd-kit for drag-and-drop
-- **Auth**: Single fixed user, credentials from environment variables, password hashed with bcryptjs
+- **Frontend**: React 19, Tailwind CSS v4, dnd-kit for drag-and-drop
+- **Tools**: [Vite+](https://viteplus.dev) for build, format, lint, and tests, pnpm, Playwright
+- **Auth**: Single fixed user, credentials from environment variables, password hashed with bcryptjs, a login that lasts until 30 days without a visit
 
 ## Local setup
 
-Requires Node.js 24 (the current LTS) or later.
+Requires the Node.js version in `.node-version` and pnpm. Vite+ (`vp`) supplies both.
 
 ```bash
 git clone https://github.com/brixdorf/habit-tracker.git
 cd habit-tracker
-npm install
+pnpm install
 ```
-
-This is an npm workspaces project (`client` and `server`), so `npm install` only needs to run once from the project root.
 
 Set up your environment file:
 
@@ -49,32 +54,36 @@ Paste the output into `AUTH_PASSWORD_HASH` in `.env`, set `AUTH_USERNAME` to wha
 Run the app in development. This needs two terminals:
 
 ```bash
-npm run dev:server   # starts the API on the port set in .env (defaults to 3000)
-npm run dev:client   # starts the Vite dev server on port 5173, proxying API calls to the server
+pnpm dev:server   # starts the API on the port set in .env (defaults to 3000)
+pnpm dev          # starts the Vite dev server on port 5173, proxying API calls to the server
 ```
 
 Open `http://localhost:5173`.
 
-## Tests
+## Checks
 
 ```bash
-npm test   # runs the server API tests (node:test) and the client tests (Vitest)
+pnpm check   # format and lint
+pnpm test    # server tests on an in-memory database
+pnpm e2e     # browser tests on the production build (needs `pnpm exec playwright install chromium`)
 ```
 
-The server tests use an in-memory SQLite database, so they never touch `server/data`.
+The screenshots in `e2e/screens` come from Ubuntu 24.04. After a planned change of the design, run `pnpm e2e --update-snapshots`.
+
+To update the packages, run `pnpm update --latest`, `pnpm audit`, and the checks.
 
 ## Production build
 
 ```bash
-npm run build   # builds the client into client/dist
-npm start       # starts the server, which serves the built client and the API from one process
+pnpm build                 # builds the client into client/dist
+node server/index.js       # serves the built client and the API from one process
 ```
 
 By default the server listens on port 3000, or whatever `PORT` is set to.
 
 ## Deployment
 
-The app is built to run as a single Node process with no reverse proxy or process manager baked in. There is no Dockerfile and no PM2 config on purpose. It's meant to be deployed on a platform that builds and runs Node apps directly from a Git push, such as Dokploy, which handles the build (`npm install && npm run build`), the start command (`npm start`), routing, and TLS.
+The app is built to run as a single Node process with no reverse proxy or process manager baked in. There is no Dockerfile and no PM2 config on purpose. It's meant to be deployed on a platform that builds and runs Node apps directly from a Git push, such as Dokploy, which handles the install (`pnpm install`), the build (`pnpm build`), the start command (`node server/index.js`), routing, and TLS.
 
 Required environment variables in production:
 
@@ -94,4 +103,9 @@ Data is stored in a SQLite database at `server/data/habit-tracker.sqlite`. The d
 
 If you're self-hosting this, mount `server/data` as a persistent volume, not just the `.sqlite` file on its own, or you risk losing recent writes on a container restart. The exact container path depends on how your platform structures the build. On a Railpack/Nixpacks-style builder (what Dokploy uses without a Dockerfile), the app root resolves to `/app`, so the path to mount is `/app/server/data`.
 
-The JSON export/import feature is the primary backup mechanism for this app. There is no automated backup job.
+Back up the volume each night with the backup feature of the platform. Stop the app during the backup, because a copy of a database in use can be damaged. The JSON export is a second copy that works without the platform.
+
+## Credits
+
+- Font: [Hanken Grotesk](https://github.com/marcologous/hanken-grotesk), SIL Open Font License, in `client/src/fonts`
+- Icons: adapted from [Lucide](https://lucide.dev), ISC License

@@ -71,7 +71,10 @@ db.exec(`
 `);
 
 // Databases created before Full Month existed lack the column; add it with the feature off.
-const goalColumns = db.prepare('PRAGMA table_info(habit_goals)').all().map((c) => c.name);
+const goalColumns = db
+  .prepare('PRAGMA table_info(habit_goals)')
+  .all()
+  .map((c) => c.name);
 if (!goalColumns.includes('full_month')) {
   db.exec('ALTER TABLE habit_goals ADD COLUMN full_month INTEGER NOT NULL DEFAULT 0');
 }

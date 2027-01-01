@@ -16,9 +16,12 @@ export class SqliteSessionStore extends Store {
       touch: db.prepare('UPDATE sessions SET expires = ? WHERE sid = ?'),
       clearExpired: db.prepare('DELETE FROM sessions WHERE expires < ?'),
     };
-    this.cleanupInterval = setInterval(() => {
-      this.statements.clearExpired.run(Date.now());
-    }, 60 * 60 * 1000).unref();
+    this.cleanupInterval = setInterval(
+      () => {
+        this.statements.clearExpired.run(Date.now());
+      },
+      60 * 60 * 1000
+    ).unref();
   }
 
   get(sid, callback) {

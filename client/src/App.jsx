@@ -1,17 +1,32 @@
-import { useAuth } from './contexts/AuthContext.jsx';
+import { useCallback, useEffect, useState } from 'react';
 import { Login } from './pages/Login.jsx';
 import { Dashboard } from './pages/Dashboard.jsx';
+import { StatusScreen } from './components/StatusScreen.jsx';
+import { api, setUnauthorizedHandler } from './api.js';
 
 export default function App() {
-  const { authenticated, loading } = useAuth();
+  const [session, setSession] = useState('loading');
+  const [error, setError] = useState('');
 
-  if (loading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-base-50 dark:bg-base-950">
-        <p className="text-base-600 dark:text-base-400">Loading…</p>
-      </div>
-    );
-  }
+  const connect = useCallback(async () => {
+    setError('');
+    try {
+      const { authenticated } = await api.me();
+      setSession(authenticated ? 'in' : 'out');
+    } catch (e) {
+      setError(e.message);
+    }
+  }, []);
 
-  return authenticated ? <Dashboard /> : <Login />;
+  useEffect(() => {
+    setUnauthorizedHandler(() => setSession('out'));
+    connect();
+  }, [connect]);
+
+  if (session === 'loading') return <StatusScreen error={error} onRetry={connect} />;
+  return session === 'in' ? (
+    <Dashboard onLoggedOut={() => setSession('out')} />
+  ) : (
+    <Login onLoggedIn={() => setSession('in')} />
+  );
 }

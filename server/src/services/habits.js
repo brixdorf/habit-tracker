@@ -1,7 +1,7 @@
 import { db } from '../db.js';
-import { daysInMonth, dateMonth, compareMonth, currentMonthIST } from '../dateUtils.js';
+import { daysInMonth, dateMonth, dayOfMonth, currentMonthIST, todayIST } from '../dateUtils.js';
 
-const selectHabitById = db.prepare('SELECT * FROM habits WHERE id = ?');
+export const selectHabitById = db.prepare('SELECT * FROM habits WHERE id = ?');
 
 const selectVisibleHabits = db.prepare(`
   SELECT * FROM habits
@@ -18,7 +18,9 @@ const insertGoalRow = db.prepare(
   'INSERT INTO habit_goals (habit_id, month, goal, full_month) VALUES (?, ?, ?, ?)'
 );
 const updateGoalRow = db.prepare('UPDATE habit_goals SET goal = ? WHERE habit_id = ? AND month = ?');
-const updateFullMonthRow = db.prepare('UPDATE habit_goals SET full_month = ? WHERE habit_id = ? AND month = ?');
+const updateFullMonthRow = db.prepare(
+  'UPDATE habit_goals SET full_month = ? WHERE habit_id = ? AND month = ?'
+);
 
 const selectCheckedDates = db.prepare(`
   SELECT date FROM checks WHERE habit_id = ? AND substr(date, 1, 7) = ? ORDER BY date ASC
@@ -26,7 +28,7 @@ const selectCheckedDates = db.prepare(`
 
 // A month's target is its numeric goal plus whether it is a Full Month. Both are
 // stored per month and carry forward from the latest earlier month, like goals.
-function resolveTargetForMonth(habitId, month, fallback) {
+function resolveTargetForMonth(habitId, month, fallback = { goal: 0, fullMonth: false }) {
   const row = selectGoalRow.get(habitId, month) ?? selectLatestPriorGoal.get(habitId, month);
   const target = row ? { goal: row.goal, fullMonth: Boolean(row.full_month) } : fallback;
   return { ...target, stored: row?.month === month };
@@ -42,104 +44,95 @@ function materializeTargetForMonth(habitId, month, fallback) {
 // earlier month don't rewrite them. Future months only preview the inherited target,
 // so they keep following changes until they actually begin.
 function targetForViewedMonth(habitId, month) {
-  const fallback = { goal: 0, fullMonth: false };
-  if (compareMonth(month, currentMonthIST()) > 0) {
-    return resolveTargetForMonth(habitId, month, fallback);
-  }
-  return materializeTargetForMonth(habitId, month, fallback);
+  return month > currentMonthIST()
+    ? resolveTargetForMonth(habitId, month)
+    : materializeTargetForMonth(habitId, month);
 }
 
-export function computeProration(habit, month) {
-  const archivedMonth = habit.archived_date ? dateMonth(habit.archived_date) : null;
-  if (archivedMonth !== month) {
-    return { activeDays: null, totalDays: null, fullyDisabled: false };
-  }
-  const totalDays = daysInMonth(month);
-  const activeDays = Number(habit.archived_date.slice(8, 10));
-  return { activeDays, totalDays, fullyDisabled: activeDays <= 0 };
+// The days of a month the habit existed on: from its creation day when it was created
+// that month, through its archive day when it was archived that month.
+function activeDays(habit, month) {
+  const { created_date: created, archived_date: archived } = habit;
+  return {
+    first: dateMonth(created) === month ? created : `${month}-01`,
+    last: archived && dateMonth(archived) === month ? archived : `${month}-${daysInMonth(month)}`,
+  };
 }
 
-// The days a Full Month habit must be done in a month: from its creation day when it
-// was created that month, through its archive day when it was archived that month.
-function fullMonthWindow(habit, month) {
-  const startDate = dateMonth(habit.created_date) === month ? habit.created_date : `${month}-01`;
-  const endDate =
-    habit.archived_date && dateMonth(habit.archived_date) === month
-      ? habit.archived_date
-      : `${month}-${String(daysInMonth(month)).padStart(2, '0')}`;
-  const requiredDays = Number(endDate.slice(8, 10)) - Number(startDate.slice(8, 10)) + 1;
-  return { startDate, endDate, requiredDays };
+// A normal habit may backfill its whole creation month. A Full Month habit counts from
+// its creation day, so the days before it are locked.
+function openDays(habit, month, fullMonth) {
+  const active = activeDays(habit, month);
+  const today = todayIST();
+  return {
+    firstOpen: fullMonth ? active.first : `${month}-01`,
+    lastOpen: active.last < today ? active.last : today,
+  };
+}
+
+const daysBetween = (first, last) => dayOfMonth(last) - dayOfMonth(first) + 1;
+
+// Compares the count with the share of the goal that the finished days call for. Today
+// is not finished, so an unchecked today never makes a habit look late.
+function paceFor(habit, month, goal, achieved) {
+  const today = todayIST();
+  const { first, last } = activeDays(habit, month);
+  if (month > dateMonth(today)) return null;
+  if (achieved >= goal) return { state: 'met' };
+  if (last < today) return { state: 'missed', by: goal - achieved };
+
+  const total = daysBetween(first, last);
+  const finished = today > first ? daysBetween(first, today) - 1 : 0;
+  const expected = Math.min(finished, Math.floor((goal * finished) / total));
+  return achieved < expected ? { state: 'behind', by: expected - achieved } : { state: 'onTrack' };
+}
+
+export function getHabitForMonth(habit, month) {
+  const { goal: storedGoal, fullMonth } = targetForViewedMonth(habit.id, month);
+  const checkedDates = selectCheckedDates.all(habit.id, month).map((r) => r.date);
+  const { firstOpen, lastOpen } = openDays(habit, month, fullMonth);
+  const { first, last } = activeDays(habit, month);
+
+  let goal = storedGoal;
+  if (fullMonth) goal = daysBetween(first, last);
+  else if (habit.archived_date && dateMonth(habit.archived_date) === month) {
+    goal = Math.round(storedGoal * (dayOfMonth(last) / daysInMonth(month)));
+  }
+  const achieved = checkedDates.filter((d) => d >= firstOpen && d <= lastOpen).length;
+
+  return {
+    id: habit.id,
+    name: habit.name,
+    color: habit.color,
+    archivedDate: habit.archived_date,
+    goal,
+    storedGoal,
+    fullMonth,
+    achieved,
+    checkedDates,
+    firstOpen,
+    lastOpen,
+    pace: paceFor(habit, month, goal, achieved),
+  };
 }
 
 export function getHabitsForMonth(month) {
-  const rows = selectVisibleHabits.all(month, month);
-
-  return rows.map((habit) => {
-    const { goal: storedGoal, fullMonth } = targetForViewedMonth(habit.id, month);
-    const { activeDays, totalDays, fullyDisabled } = computeProration(habit, month);
-    const checkedDates = selectCheckedDates.all(habit.id, month).map((r) => r.date);
-    const cutoffDate =
-      habit.archived_date && dateMonth(habit.archived_date) === month ? habit.archived_date : null;
-
-    let goal = storedGoal;
-    let achieved = checkedDates.length;
-    let startDate = null;
-
-    if (fullMonth) {
-      const window = fullMonthWindow(habit, month);
-      goal = window.requiredDays;
-      achieved = checkedDates.filter((d) => d >= window.startDate && d <= window.endDate).length;
-      // Only the creation month has locked days at the start.
-      if (dateMonth(habit.created_date) === month) startDate = habit.created_date;
-    } else if (activeDays !== null) {
-      goal = fullyDisabled ? 0 : Math.round(storedGoal * (activeDays / totalDays));
-    }
-
-    return {
-      id: habit.id,
-      name: habit.name,
-      color: habit.color,
-      position: habit.position,
-      createdDate: habit.created_date,
-      archivedDate: habit.archived_date,
-      goal,
-      storedGoal,
-      fullMonth,
-      achieved,
-      checkedDates,
-      startDate,
-      cutoffDate,
-      fullyDisabled,
-    };
-  });
+  return selectVisibleHabits.all(month, month).map((habit) => getHabitForMonth(habit, month));
 }
 
 // Sets the numeric goal and/or the Full Month flag for a month; undefined leaves a field as is.
 export function setTargetForMonth(habitId, month, { goal, fullMonth }) {
-  const habit = selectHabitById.get(habitId);
-  if (!habit) throw new Error('Habit not found');
-
   materializeTargetForMonth(habitId, month, { goal: goal ?? 0, fullMonth: fullMonth ?? false });
   if (goal !== undefined) updateGoalRow.run(goal, habitId, month);
   if (fullMonth !== undefined) updateFullMonthRow.run(fullMonth ? 1 : 0, habitId, month);
 }
 
-export function isDateEditable(habit, date) {
+// A check on a future day can still be removed: older versions accepted them.
+export function canSetCheck(habit, date, done) {
   const month = dateMonth(date);
-  const creationMonth = dateMonth(habit.created_date);
-
-  if (compareMonth(month, creationMonth) < 0) return false;
-  if (habit.archived_date) {
-    const archivedMonth = dateMonth(habit.archived_date);
-    if (compareMonth(month, archivedMonth) > 0) return false;
-    if (month === archivedMonth && date > habit.archived_date) return false;
-  }
-  // A Full Month habit counts from its creation day, so earlier days in that month are locked.
-  if (month === creationMonth && date < habit.created_date) {
-    const { fullMonth } = resolveTargetForMonth(habit.id, month, { goal: 0, fullMonth: false });
-    if (fullMonth) return false;
-  }
-  return true;
+  if (month < dateMonth(habit.created_date)) return false;
+  if (habit.archived_date && date > habit.archived_date) return false;
+  if (!done && date > todayIST()) return true;
+  const { firstOpen, lastOpen } = openDays(habit, month, resolveTargetForMonth(habit.id, month).fullMonth);
+  return date >= firstOpen && date <= lastOpen;
 }
-
-export { selectHabitById };

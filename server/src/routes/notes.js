@@ -4,9 +4,6 @@ import { isValidMonth } from '../dateUtils.js';
 
 export const notesRouter = Router();
 
-const selectNotesForMonth = db.prepare(`
-  SELECT * FROM notes WHERE month = ? ORDER BY pinned DESC, position DESC
-`);
 const selectNoteById = db.prepare('SELECT * FROM notes WHERE id = ?');
 const maxPositionInGroup = db.prepare(
   'SELECT MAX(position) AS maxPos FROM notes WHERE month = ? AND pinned = ?'
@@ -25,22 +22,6 @@ const selectGroupIds = db.prepare(
 function isNonEmptyString(v) {
   return typeof v === 'string' && v.trim().length > 0;
 }
-
-notesRouter.get('/', (req, res) => {
-  const month = req.query.month;
-  if (!isValidMonth(month)) {
-    return res.status(400).json({ error: 'Query param "month" (YYYY-MM) is required.' });
-  }
-  const notes = selectNotesForMonth.all(month).map((n) => ({
-    id: n.id,
-    month: n.month,
-    content: n.content,
-    pinned: Boolean(n.pinned),
-    position: n.position,
-    createdAt: n.created_at,
-  }));
-  res.json(notes);
-});
 
 notesRouter.post('/', (req, res) => {
   const { month, content } = req.body ?? {};

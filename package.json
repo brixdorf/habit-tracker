@@ -1,19 +1,36 @@
 {
   "name": "habit-tracker",
-  "private": true,
   "version": "1.0.0",
-  "workspaces": [
-    "client",
-    "server"
-  ],
+  "private": true,
+  "type": "module",
   "scripts": {
-    "dev:server": "npm run dev --workspace=server",
-    "dev:client": "npm run dev --workspace=client",
-    "build": "npm run build --workspace=client",
-    "start": "npm run start --workspace=server",
-    "test": "npm test --workspaces --if-present"
+    "dev": "vp dev",
+    "dev:server": "node --watch server/index.js",
+    "build": "vp build",
+    "start": "node server/index.js",
+    "check": "vp check",
+    "test": "vp test run",
+    "e2e": "vp build && playwright test"
   },
-  "engines": {
-    "node": ">=24"
-  }
+  "dependencies": {
+    "bcryptjs": "3.0.3",
+    "better-sqlite3": "13.2.0",
+    "dotenv": "18.0.10",
+    "express": "5.3.0",
+    "express-rate-limit": "8.7.6",
+    "express-session": "1.19.0"
+  },
+  "devDependencies": {
+    "@dnd-kit/core": "6.3.1",
+    "@dnd-kit/sortable": "10.0.0",
+    "@dnd-kit/utilities": "3.2.2",
+    "@playwright/test": "1.66.1",
+    "@tailwindcss/vite": "4.3.5",
+    "@vitejs/plugin-react": "6.4.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tailwindcss": "4.3.5",
+    "vite-plus": "1.12.0"
+  },
+  "packageManager": "pnpm@12.31.0"
 }

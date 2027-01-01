@@ -1,79 +1,62 @@
 import { useState } from 'react';
-import { Logo } from '../components/common/Logo.jsx';
-import { useAuth } from '../contexts/AuthContext.jsx';
-import { useTheme } from '../contexts/ThemeContext.jsx';
-import { ThemeToggle } from '../components/common/ThemeToggle.jsx';
+import { Logo } from '../components/Icon.jsx';
+import { ThemePicker } from '../components/Menu.jsx';
+import { api } from '../api.js';
 
-export function Login() {
-  const { login } = useAuth();
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
+export function Login({ onLoggedIn }) {
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  useTheme();
 
   async function handleSubmit(e) {
     e.preventDefault();
+    const { username, password } = Object.fromEntries(new FormData(e.currentTarget));
     setError('');
     setSubmitting(true);
     try {
-      await login(username, password);
+      await api.login(username, password);
+      onLoggedIn();
     } catch (err) {
-      setError(err.message || 'Login failed.');
-    } finally {
+      setError(err.message);
       setSubmitting(false);
     }
   }
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-base-50 px-4 dark:bg-base-950">
-      <div className="absolute right-4 top-4">
-        <ThemeToggle />
-      </div>
-      <div className="w-full max-w-sm">
-        <div className="mb-8 flex items-center justify-center gap-2">
-          <Logo className="h-8 w-8" />
-          <h1 className="text-xl font-semibold text-base-900 dark:text-base-100">Habit Tracker</h1>
-        </div>
-        <form
-          onSubmit={handleSubmit}
-          className="rounded-lg border border-base-200 bg-base-100 p-6 shadow-sm dark:border-base-800 dark:bg-base-900"
-        >
-          <div className="mb-4">
-            <label className="mb-1 block text-sm font-medium text-base-700 dark:text-base-300">
-              Username
-            </label>
+    <main className="flex min-h-dvh flex-col items-center justify-center bg-shell p-4">
+      <h1 className="mb-6 flex items-center gap-3 text-3xl font-bold text-shell-ink">
+        <Logo className="size-10" />
+        Habit Tracker
+      </h1>
+      <div className="flex w-full max-w-sm flex-col gap-5 rounded-surface bg-surface p-6">
+        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+          <label className="text-sm font-semibold">
+            Username
+            <input name="username" autoFocus autoComplete="username" className="field mt-1 font-normal" />
+          </label>
+          <label className="text-sm font-semibold">
+            Password
             <input
-              type="text"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              autoFocus
-              autoComplete="username"
-              className="w-full rounded-md border border-base-300 bg-base-50 px-3 py-2 text-base-900 outline-none focus:border-accent-500 dark:border-base-700 dark:bg-base-950 dark:text-base-100"
-            />
-          </div>
-          <div className="mb-5">
-            <label className="mb-1 block text-sm font-medium text-base-700 dark:text-base-300">
-              Password
-            </label>
-            <input
+              name="password"
               type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
               autoComplete="current-password"
-              className="w-full rounded-md border border-base-300 bg-base-50 px-3 py-2 text-base-900 outline-none focus:border-accent-500 dark:border-base-700 dark:bg-base-950 dark:text-base-100"
+              className="field mt-1 font-normal"
             />
-          </div>
-          {error && <p className="mb-4 text-sm text-red-600 dark:text-red-400">{error}</p>}
+          </label>
+          {error && (
+            <p role="alert" className="text-sm text-danger">
+              {error}
+            </p>
+          )}
           <button
             type="submit"
             disabled={submitting}
-            className="w-full rounded-md bg-accent-500 px-3 py-2 font-medium text-base-50 transition hover:bg-accent-600 disabled:opacity-60"
+            className="btn btn-primary min-h-12 text-base md:min-h-11"
           >
             {submitting ? 'Signing in…' : 'Sign in'}
           </button>
         </form>
+        <ThemePicker />
       </div>
-    </div>
+    </main>
   );
 }

@@ -1,256 +1,241 @@
-import { test, before, after, beforeEach } from 'node:test';
+import { test, beforeAll, afterAll, beforeEach, vi } from 'vite-plus/test';
 import assert from 'node:assert/strict';
-import { startServer, resetData, db, dateUtils } from './helpers.js';
-
-const { todayIST, currentMonthIST, addMonths, daysInMonth } = dateUtils;
+import { startServer, resetData, db } from './helpers.js';
 
 let client;
-before(async () => {
+beforeAll(async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  setToday('2026-10-15');
   client = await startServer();
   await client.login();
 });
-after(() => client.close());
-beforeEach(resetData);
+afterAll(() => client.close());
+beforeEach(() => {
+  setToday('2026-10-15');
+  resetData();
+});
 
-const thisMonth = () => currentMonthIST();
+const setToday = (date) => vi.setSystemTime(new Date(`${date}T12:00:00+05:30`));
 
-async function createHabit(name, goal = 20) {
-  const res = await client.post('/api/habits', { name, goal });
-  assert.equal(res.status, 201, JSON.stringify(res.body));
-  return res.body.id;
-}
-
-async function habitsFor(month) {
-  const res = await client.get(`/api/habits?month=${month}`);
-  assert.equal(res.status, 200);
-  return res.body;
-}
-
-async function habitFor(month, id) {
-  return (await habitsFor(month)).find((h) => h.id === id);
-}
-
-// Inserts a habit created on an earlier date, the way it would exist after months of use.
-function insertOldHabit(name, createdDate, goal, position) {
-  const info = db
+function insertHabit({
+  created = '2026-08-01',
+  archived = null,
+  goal = 20,
+  fullMonth = 0,
+  name = 'Read',
+} = {}) {
+  const { lastInsertRowid } = db
     .prepare(
-      'INSERT INTO habits (name, color, position, created_date, archived_date, created_at) VALUES (?, ?, ?, ?, NULL, ?)'
+      `INSERT INTO habits (name, color, position, created_date, archived_date, created_at)
+       VALUES (?, 'hsl(0, 42%, 48%)', (SELECT COUNT(*) + 1 FROM habits), ?, ?, 0)`
     )
-    .run(name, 'hsl(0, 42%, 48%)', position, createdDate, Date.now());
-  db.prepare('INSERT INTO habit_goals (habit_id, month, goal) VALUES (?, ?, ?)').run(
-    info.lastInsertRowid,
-    createdDate.slice(0, 7),
-    goal
+    .run(name, created, archived);
+  db.prepare('INSERT INTO habit_goals (habit_id, month, goal, full_month) VALUES (?, ?, ?, ?)').run(
+    lastInsertRowid,
+    created.slice(0, 7),
+    goal,
+    fullMonth
   );
-  return Number(info.lastInsertRowid);
+  return Number(lastInsertRowid);
 }
 
-test('month query param is required and validated', async () => {
-  assert.equal((await client.get('/api/habits')).status, 400);
-  assert.equal((await client.get('/api/habits?month=2026-1')).status, 400);
-});
-
-test('creating a habit adds it to the current month with its goal', async () => {
-  const id = await createHabit('  Read  ', 12);
-  const habit = await habitFor(thisMonth(), id);
-  assert.equal(habit.name, 'Read');
-  assert.equal(habit.goal, 12);
-  assert.equal(habit.storedGoal, 12);
-  assert.equal(habit.achieved, 0);
-  assert.deepEqual(habit.checkedDates, []);
-  assert.equal(habit.createdDate, todayIST());
-  assert.equal(habit.archivedDate, null);
-  assert.match(habit.color, /^hsl\(/);
-});
-
-test('creating a habit validates name and goal', async () => {
-  assert.equal((await client.post('/api/habits', { name: '  ', goal: 5 })).status, 400);
-  assert.equal((await client.post('/api/habits', { name: 'x', goal: 0 })).status, 400);
-  assert.equal((await client.post('/api/habits', { name: 'x', goal: 2.5 })).status, 400);
-  assert.equal((await client.post('/api/habits', { name: 'x' })).status, 400);
-});
-
-test('new habits get colors distinct from every existing habit, even after deletions', async () => {
-  const a = await createHabit('A');
-  const b = await createHabit('B');
-  const c = await createHabit('C');
-  assert.equal((await client.delete(`/api/habits/${b}`)).status, 200);
-  const d = await createHabit('D');
-
-  const colors = Object.fromEntries((await habitsFor(thisMonth())).map((h) => [h.id, h.color]));
-  assert.notEqual(colors[d], colors[a]);
-  assert.notEqual(colors[d], colors[c]);
-});
-
-test('toggling a day checks and unchecks it and updates the achieved count', async () => {
-  const id = await createHabit('Run');
-  const today = todayIST();
-
-  let res = await client.post(`/api/habits/${id}/checks/${today}/toggle`);
-  assert.deepEqual(res.body, { checked: true });
-  let habit = await habitFor(thisMonth(), id);
-  assert.deepEqual(habit.checkedDates, [today]);
-  assert.equal(habit.achieved, 1);
-
-  res = await client.post(`/api/habits/${id}/checks/${today}/toggle`);
-  assert.deepEqual(res.body, { checked: false });
-  habit = await habitFor(thisMonth(), id);
-  assert.equal(habit.achieved, 0);
-});
-
-test('toggling rejects malformed and impossible dates', async () => {
-  const id = await createHabit('Run');
-  const [year] = thisMonth().split('-');
-  assert.equal((await client.post(`/api/habits/${id}/checks/2026-1-1/toggle`)).status, 400);
-  assert.equal((await client.post(`/api/habits/${id}/checks/${year}-02-30/toggle`)).status, 400);
-  assert.equal((await client.post(`/api/habits/${id}/checks/${year}-13-01/toggle`)).status, 400);
-  assert.equal((await client.post(`/api/habits/999999/checks/${todayIST()}/toggle`)).status, 404);
-});
-
-test('a habit does not appear or accept checks before its creation month', async () => {
-  const id = await createHabit('Stretch');
-  const lastMonth = addMonths(thisMonth(), -1);
-  assert.equal(await habitFor(lastMonth, id), undefined);
-  const res = await client.post(`/api/habits/${id}/checks/${lastMonth}-05/toggle`);
-  assert.equal(res.status, 403);
-});
-
-test('archiving keeps history, prorates the goal for the archive month, and hides later months', async () => {
-  const id = await createHabit('Meditate', 20);
-  const today = todayIST();
-  await client.post(`/api/habits/${id}/checks/${today}/toggle`);
-
-  assert.equal((await client.post(`/api/habits/${id}/archive`)).status, 200);
-  assert.equal((await client.post(`/api/habits/${id}/archive`)).status, 400);
-
-  const month = thisMonth();
-  const habit = await habitFor(month, id);
-  const day = Number(today.slice(8, 10));
-  assert.equal(habit.archivedDate, today);
-  assert.equal(habit.cutoffDate, today);
-  assert.equal(habit.storedGoal, 20);
-  assert.equal(habit.goal, Math.round((20 * day) / daysInMonth(month)));
-  assert.deepEqual(habit.checkedDates, [today]);
-
-  assert.equal(await habitFor(addMonths(month, 1), id), undefined);
-
-  const afterCutoff =
-    day < daysInMonth(month) ? `${month}-${String(day + 1).padStart(2, '0')}` : `${addMonths(month, 1)}-01`;
-  assert.equal((await client.post(`/api/habits/${id}/checks/${afterCutoff}/toggle`)).status, 403);
-  // Days up to and including the archive day stay editable.
-  assert.equal((await client.post(`/api/habits/${id}/checks/${today}/toggle`)).status, 200);
-});
-
-test('goals carry forward into later months until changed', async () => {
-  const id = await createHabit('Write', 20);
-  const month = thisMonth();
-  const next = addMonths(month, 1);
-
-  assert.equal((await habitFor(next, id)).goal, 20);
-
-  // Changing this month's goal after merely looking at next month must still carry forward.
-  assert.equal((await client.patch(`/api/habits/${id}`, { goal: 15, month })).status, 200);
-  assert.equal((await habitFor(month, id)).goal, 15);
-  assert.equal((await habitFor(next, id)).goal, 15);
-
-  // A goal set for a specific month only affects that month onward.
-  assert.equal((await client.patch(`/api/habits/${id}`, { goal: 10, month: next })).status, 200);
-  assert.equal((await habitFor(next, id)).goal, 10);
-  assert.equal((await habitFor(month, id)).goal, 15);
-});
-
-test('changing an old month goal does not rewrite goals already in effect for viewed later months', async () => {
-  const twoAgo = addMonths(thisMonth(), -2);
-  const lastMonth = addMonths(thisMonth(), -1);
-  const id = insertOldHabit('Old', `${twoAgo}-03`, 20, 1);
-
-  assert.equal((await habitFor(lastMonth, id)).goal, 20);
-  await client.patch(`/api/habits/${id}`, { goal: 5, month: twoAgo });
-  assert.equal((await habitFor(twoAgo, id)).goal, 5);
-  assert.equal((await habitFor(lastMonth, id)).goal, 20);
-});
-
-test('editing a habit validates everything before changing anything', async () => {
-  const id = await createHabit('Walk', 8);
-  const month = thisMonth();
-
-  let res = await client.patch(`/api/habits/${id}`, { name: 'Renamed', goal: -1, month });
-  assert.equal(res.status, 400);
-  assert.equal((await habitFor(month, id)).name, 'Walk');
-
-  res = await client.patch(`/api/habits/${id}`, { goal: 5, month: 'garbage' });
-  assert.equal(res.status, 400);
-
-  res = await client.patch(`/api/habits/${id}`, { name: '   ' });
-  assert.equal(res.status, 400);
-
-  res = await client.patch(`/api/habits/${id}`, { name: ' Long walk ', goal: 9, month });
-  assert.equal(res.status, 200);
-  const habit = await habitFor(month, id);
-  assert.equal(habit.name, 'Long walk');
-  assert.equal(habit.goal, 9);
-
-  assert.equal((await client.patch('/api/habits/999999', { name: 'x' })).status, 404);
-});
-
-test('deleting a habit removes it and all its data', async () => {
-  const id = await createHabit('Temp');
-  await client.post(`/api/habits/${id}/checks/${todayIST()}/toggle`);
-  assert.equal((await client.delete(`/api/habits/${id}`)).status, 200);
-  assert.equal(await habitFor(thisMonth(), id), undefined);
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM checks WHERE habit_id = ?').get(id).n, 0);
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM habit_goals WHERE habit_id = ?').get(id).n, 0);
-  assert.equal((await client.delete(`/api/habits/${id}`)).status, 404);
-});
-
-test('reordering active habits changes the grid order', async () => {
-  const a = await createHabit('A');
-  const b = await createHabit('B');
-  const c = await createHabit('C');
-
-  const res = await client.patch('/api/habits/reorder/all', { orderedIds: [c, a, b] });
-  assert.equal(res.status, 200);
-  assert.deepEqual((await habitsFor(thisMonth())).map((h) => h.id), [c, a, b]);
-});
-
-test('reordering rejects invalid id lists', async () => {
-  const a = await createHabit('A');
-  const b = await createHabit('B');
-  const archived = await createHabit('Archived');
-  await client.post(`/api/habits/${archived}/archive`);
-
-  const bad = [[a, a], [a, b, 999999], [a, b, archived], 'nope', [a, 'b']];
-  for (const orderedIds of bad) {
-    const res = await client.patch('/api/habits/reorder/all', { orderedIds });
-    assert.equal(res.status, 400, JSON.stringify(orderedIds));
+const habitsIn = async (month) => (await client.get(`/month?month=${month}`)).body.habits;
+const habitIn = async (month, id) => (await habitsIn(month)).find((h) => h.id === id);
+const setCheck = (id, date, done = true) => client.put(`/habits/${id}/checks/${date}`, { done });
+async function checkDays(id, month, from, to) {
+  for (let day = from; day <= to; day++) {
+    const date = `${month}-${String(day).padStart(2, '0')}`;
+    assert.equal((await setCheck(id, date)).status, 200, date);
   }
-  assert.deepEqual((await habitsFor(thisMonth())).map((h) => h.id).slice(0, 2), [a, b]);
+}
+
+test('the day changes at midnight in India', async () => {
+  vi.setSystemTime(new Date('2026-10-31T18:29:59Z'));
+  let { body } = await client.get('/month');
+  assert.deepEqual([body.today, body.month], ['2026-10-31', '2026-10']);
+
+  vi.setSystemTime(new Date('2026-10-31T18:30:00Z'));
+  ({ body } = await client.get('/month'));
+  assert.deepEqual([body.today, body.month], ['2026-11-01', '2026-11']);
 });
 
-test('reordering works while viewing a past month that does not show newer habits', async () => {
-  const twoAgo = addMonths(thisMonth(), -2);
-  const lastMonth = addMonths(thisMonth(), -1);
-  const old1 = insertOldHabit('Old 1', `${twoAgo}-01`, 10, 1);
-  const old2 = insertOldHabit('Old 2', `${twoAgo}-02`, 10, 2);
-  const fresh = await createHabit('Fresh');
-
-  // The past month only shows (and so can only send) the habits that existed back then.
-  assert.deepEqual((await habitsFor(lastMonth)).map((h) => h.id), [old1, old2]);
-  const res = await client.patch('/api/habits/reorder/all', { orderedIds: [old2, old1] });
+test('a check from a device with old data does not remove the check', async () => {
+  const id = insertHabit();
+  await setCheck(id, '2026-10-15');
+  const res = await setCheck(id, '2026-10-15');
   assert.equal(res.status, 200);
+  assert.deepEqual(res.body.checkedDates, ['2026-10-15']);
+  assert.equal(res.body.achieved, 1);
 
-  assert.deepEqual((await habitsFor(lastMonth)).map((h) => h.id), [old2, old1]);
-  assert.deepEqual((await habitsFor(thisMonth())).map((h) => h.id), [old2, old1, fresh]);
+  assert.deepEqual((await setCheck(id, '2026-10-15', false)).body.checkedDates, []);
+  assert.deepEqual((await setCheck(id, '2026-10-15', false)).body.checkedDates, []);
 });
 
-test('reordering leaves archived habits where they were', async () => {
-  const a = await createHabit('A');
-  const archived = await createHabit('Archived');
-  const b = await createHabit('B');
-  await client.post(`/api/habits/${archived}/archive`);
+test('future days are locked, but an old check on one can be removed and never counts', async () => {
+  const id = insertHabit();
+  assert.equal((await setCheck(id, '2026-10-16')).status, 403);
+  assert.equal((await setCheck(id, '2026-11-01')).status, 403);
 
-  // The grid sends only the active habits it shows; the archived row keeps its slot.
-  const res = await client.patch('/api/habits/reorder/all', { orderedIds: [b, a] });
-  assert.equal(res.status, 200);
-  assert.deepEqual((await habitsFor(thisMonth())).map((h) => h.id), [b, archived, a]);
+  db.prepare("INSERT INTO checks (habit_id, date) VALUES (?, '2026-10-20')").run(id);
+  assert.equal((await habitIn('2026-10', id)).achieved, 0);
+  assert.deepEqual((await setCheck(id, '2026-10-20', false)).body.checkedDates, []);
+});
+
+test('checks reject impossible dates, unknown habits and a missing state', async () => {
+  const id = insertHabit();
+  for (const date of ['2026-9-1', '2026-02-30', '2026-13-01']) {
+    assert.equal((await setCheck(id, date)).status, 400, date);
+  }
+  assert.equal((await client.put(`/habits/${id}/checks/2026-10-01`, {})).status, 400);
+  assert.equal((await setCheck(999999, '2026-10-01')).status, 404);
+  assert.equal((await client.get('/month?month=2026-1')).status, 400);
+});
+
+test('pace compares the count with the finished days of the month', async () => {
+  const pace = async (id, month = '2026-10') => (await habitIn(month, id)).pace;
+  const id = insertHabit({ goal: 20 });
+
+  setToday('2026-10-01');
+  assert.deepEqual(await pace(id), { state: 'onTrack' });
+  // 14 of 31 days are finished on the 15th, which calls for 9 of 20.
+  setToday('2026-10-15');
+  assert.deepEqual(await pace(id), { state: 'behind', by: 9 });
+  await checkDays(id, '2026-10', 1, 9);
+  assert.deepEqual(await pace(id), { state: 'onTrack' });
+  assert.deepEqual(await pace(id, '2026-09'), { state: 'missed', by: 20 });
+  assert.equal(await pace(id, '2026-11'), null);
+
+  const fresh = insertHabit({ created: '2026-10-15', goal: 20 });
+  assert.deepEqual(await pace(fresh), { state: 'onTrack' });
+
+  // All 14 finished days are done. Today is still open, so nothing is late.
+  const daily = insertHabit({ goal: 31 });
+  await checkDays(daily, '2026-10', 1, 14);
+  assert.deepEqual(await pace(daily), { state: 'onTrack' });
+
+  const small = insertHabit({ goal: 1 });
+  await setCheck(small, '2026-10-02');
+  assert.deepEqual(await pace(small), { state: 'met' });
+});
+
+test('creating validates input, and keeps colors distinct after a deletion', async () => {
+  for (const body of [
+    { name: ' ', goal: 5 },
+    { name: 'x', goal: 0 },
+    { name: 'x', goal: 2.5 },
+    { name: 'x' },
+  ]) {
+    assert.equal((await client.post('/habits', body)).status, 400, JSON.stringify(body));
+  }
+  assert.equal((await client.post('/habits', { name: 'x', goal: 5, fullMonth: 'yes' })).status, 400);
+
+  const ids = [];
+  for (const name of ['A', 'B', 'C']) ids.push((await client.post('/habits', { name, goal: 5 })).body.id);
+  await setCheck(ids[1], '2026-10-15');
+  await client.delete(`/habits/${ids[1]}`);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM checks').get().n, 0);
+  await client.post('/habits', { name: ' D ', goal: 5 });
+
+  const habits = await habitsIn('2026-10');
+  assert.deepEqual(
+    habits.map((h) => h.name),
+    ['A', 'C', 'D']
+  );
+  assert.equal(new Set(habits.map((h) => h.color)).size, 3);
+});
+
+test('goals and Full Month carry forward, and edits do not rewrite other started months', async () => {
+  const id = insertHabit({ goal: 20 });
+  const edit = (body) => client.patch(`/habits/${id}`, body);
+  const goals = async () => {
+    const months = [];
+    for (const month of ['2026-08', '2026-09', '2026-10', '2026-11']) months.push(await habitIn(month, id));
+    return months.map((h) => [h.goal, h.fullMonth]);
+  };
+  await goals();
+
+  await edit({ goal: 5, month: '2026-08' });
+  await edit({ goal: 15, month: '2026-10' });
+  assert.deepEqual(await goals(), [
+    [5, false],
+    [20, false],
+    [15, false],
+    [15, false],
+  ]);
+
+  await edit({ fullMonth: true, month: '2026-10' });
+  assert.deepEqual(await goals(), [
+    [5, false],
+    [20, false],
+    [31, true],
+    [30, true],
+  ]);
+  await edit({ fullMonth: false, month: '2026-10' });
+  assert.deepEqual((await goals())[2], [15, false]);
+});
+
+test('editing validates everything before it changes anything', async () => {
+  const id = insertHabit({ goal: 8 });
+  const bad = [
+    { name: 'New', goal: -1, month: '2026-10' },
+    { name: 'New', goal: 5, month: 'x' },
+    { name: 'New', fullMonth: true },
+    { name: ' ' },
+  ];
+  for (const body of bad) {
+    assert.equal((await client.patch(`/habits/${id}`, body)).status, 400, JSON.stringify(body));
+  }
+  const habit = await habitIn('2026-10', id);
+  assert.deepEqual([habit.name, habit.goal], ['Read', 8]);
+});
+
+test('a Full Month created mid-month needs each day from its creation', async () => {
+  const id = insertHabit({ created: '2026-09-10', fullMonth: 1 });
+  db.prepare("INSERT INTO checks (habit_id, date) VALUES (?, '2026-09-05')").run(id);
+  assert.equal((await setCheck(id, '2026-09-09')).status, 403);
+
+  await checkDays(id, '2026-09', 10, 29);
+  let habit = await habitIn('2026-09', id);
+  assert.deepEqual([habit.goal, habit.achieved, habit.pace.state], [21, 20, 'missed']);
+  await checkDays(id, '2026-09', 30, 30);
+  habit = await habitIn('2026-09', id);
+  assert.deepEqual([habit.achieved, habit.pace.state], [21, 'met']);
+});
+
+test('archiving prorates the goal, keeps history and hides later months', async () => {
+  const id = insertHabit({ goal: 20 });
+  const daily = insertHabit({ fullMonth: 1 });
+  await setCheck(id, '2026-10-02');
+  assert.equal((await client.post(`/habits/${id}/archive`)).status, 200);
+  assert.equal((await client.post(`/habits/${id}/archive`)).status, 400);
+  await client.post(`/habits/${daily}/archive`);
+
+  setToday('2026-10-20');
+  const habit = await habitIn('2026-10', id);
+  assert.deepEqual(
+    [habit.goal, habit.achieved, habit.lastOpen],
+    [Math.round((20 * 15) / 31), 1, '2026-10-15']
+  );
+  assert.equal((await habitIn('2026-10', daily)).goal, 15);
+  assert.equal(await habitIn('2026-11', id), undefined);
+  assert.equal((await setCheck(id, '2026-10-16')).status, 403);
+  assert.equal((await setCheck(id, '2026-10-15')).status, 200);
+  assert.equal((await setCheck(id, '2026-07-31')).status, 403);
+});
+
+test('reordering from a past month leaves hidden and archived habits in place', async () => {
+  const a = insertHabit({ name: 'A' });
+  const archived = insertHabit({ name: 'Archived', archived: '2026-10-01' });
+  const b = insertHabit({ name: 'B' });
+  const fresh = insertHabit({ name: 'Fresh', created: '2026-10-03' });
+  const order = (orderedIds) => client.patch('/habits/reorder/all', { orderedIds });
+
+  for (const ids of [[a, a], [a, 999999], [a, archived], [], 'nope']) {
+    assert.equal((await order(ids)).status, 400, JSON.stringify(ids));
+  }
+  assert.equal((await order([b, a])).status, 200);
+  assert.deepEqual(
+    (await habitsIn('2026-10')).map((h) => h.id),
+    [b, archived, a, fresh]
+  );
 });

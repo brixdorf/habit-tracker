@@ -1,49 +1,139 @@
-@import "tailwindcss";
+@import 'tailwindcss';
 
-@custom-variant dark (&:where(.dark, .dark *));
-
-@theme {
-  --font-sans: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
-
-  --color-base-50: #faf9f6;
-  --color-base-100: #f2f0ea;
-  --color-base-200: #e6e3da;
-  --color-base-300: #d3cfc2;
-  --color-base-400: #a9a495;
-  --color-base-500: #837e70;
-  --color-base-600: #625d52;
-  --color-base-700: #48443c;
-  --color-base-800: #322f2a;
-  --color-base-900: #232019;
-  --color-base-950: #17150f;
-
-  --color-accent-400: #6fae8b;
-  --color-accent-500: #3f7a5c;
-  --color-accent-600: #33624a;
-
-  --color-success-500: #4c8c63;
-  --color-success-600: #3d7150;
-  --color-warning-500: #b5893a;
-  --color-warning-600: #96702c;
+@font-face {
+  font-family: 'Hanken Grotesk';
+  src: url('./fonts/hanken-grotesk-latin-wght-normal.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
 }
 
-html {
+@theme {
+  --font-sans: 'Hanken Grotesk', ui-sans-serif, system-ui, sans-serif;
+
+  --color-ground: light-dark(#e9eeeb, #0e1412);
+  --color-surface: light-dark(#ffffff, #161e1b);
+  --color-band: light-dark(#f0f4f2, #1d2824);
+  --color-line: light-dark(#d3dcd7, #2c3a34);
+  --color-edge: light-dark(#84948c, #64786e);
+  --color-ink: light-dark(#13211b, #e8efeb);
+  --color-muted: light-dark(#52625a, #a3b3ab);
+
+  --color-shell: light-dark(#133b2e, #11291f);
+  --color-shell-ink: #f2f7f4;
+  --color-shell-muted: #b3cdc1;
+  --color-shell-hover: light-dark(#22503f, #1e3d30);
+
+  --color-accent: light-dark(#1b6b50, #5cbd96);
+  --color-accent-hover: light-dark(#135440, #78cfab);
+  --color-accent-ink: light-dark(#ffffff, #0c1a14);
+  --color-today: #f5b83d;
+  --color-today-ink: #2b1d00;
+  --color-good: light-dark(#1b6b50, #6cc79f);
+  --color-late: light-dark(#a8430f, #f2a06b);
+  --color-danger: light-dark(#b3261e, #ff9b92);
+  --color-danger-ink: light-dark(#ffffff, #330805);
+
+  --radius-control: 6px;
+  --radius-surface: 10px;
+}
+
+:root {
+  color-scheme: light dark;
+  accent-color: var(--color-accent);
+}
+
+:root:has(> head > meta[name='color-scheme'][content='light']) {
   color-scheme: light;
 }
 
-html.dark {
+:root:has(> head > meta[name='color-scheme'][content='dark']) {
   color-scheme: dark;
 }
 
 body {
-  font-family: var(--font-sans);
-  font-feature-settings: "tnum" 1, "cv02" 1;
+  background-color: var(--color-ground);
+  color: var(--color-ink);
   font-variant-numeric: tabular-nums;
-  background-color: var(--color-base-50);
-  color: var(--color-base-900);
 }
 
-html.dark body {
-  background-color: var(--color-base-950);
-  color: var(--color-base-100);
+::selection {
+  background-color: var(--color-today);
+  color: var(--color-today-ink);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.on-shell :focus-visible {
+  outline-color: var(--color-today);
+}
+
+button:not(:disabled) {
+  cursor: pointer;
+}
+
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: rgb(8 20 15 / 0.6);
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-control border border-edge px-4 text-sm font-semibold hover:bg-band disabled:opacity-60 md:min-h-9;
+  }
+  .btn-primary {
+    @apply border-accent bg-accent text-accent-ink hover:bg-accent-hover;
+  }
+  .btn-danger {
+    @apply border-danger text-danger;
+  }
+  .btn-icon {
+    @apply inline-flex size-11 shrink-0 items-center justify-center rounded-control text-muted hover:bg-band hover:text-ink md:size-8;
+  }
+  .field {
+    @apply min-h-11 w-full rounded-control border border-edge bg-surface px-3 text-base disabled:opacity-50;
+  }
+}
+
+/* The same lightness for each habit color, so the tick is easy to see on all of them. */
+.habit-fill {
+  background-color: oklch(from var(--habit) 0.54 0.11 h);
+  color: #fff;
+}
+
+.habit-saving {
+  box-shadow: inset 0 0 0 2px oklch(from var(--habit) 0.54 0.11 h);
+  animation: saving 0.7s ease-in-out infinite alternate;
+}
+
+@keyframes saving {
+  to {
+    opacity: 0.35;
+  }
+}
+
+/* On the laptop each habit is one line of a table. On the phone its name takes a line of
+   its own, which stays in place while the days below it scroll. */
+@media (width < 48rem) {
+  .month-table,
+  .month-table :is(thead, tbody) {
+    display: block;
+    width: max-content;
+  }
+  .month-table tr {
+    display: grid;
+    grid-template-columns: repeat(var(--days), 2.875rem);
+  }
+  .month-table :is(thead, tbody) th[scope='row'] {
+    grid-column: 1 / -1;
+    justify-self: start;
+    width: calc(100vw - 1.5rem - 2px);
+  }
 }

@@ -1,8 +1,15 @@
 import { Router } from 'express';
 import { db } from '../db.js';
-import { todayIST, currentMonthIST, daysInMonth, isValidMonth, isValidDate } from '../dateUtils.js';
+import {
+  todayIST,
+  currentMonthIST,
+  dateMonth,
+  daysInMonth,
+  isValidMonth,
+  isValidDate,
+} from '../dateUtils.js';
 import { colorForIndex } from '../services/color.js';
-import { getHabitsForMonth, setTargetForMonth, selectHabitById, isDateEditable } from '../services/habits.js';
+import { getHabitForMonth, setTargetForMonth, selectHabitById, canSetCheck } from '../services/habits.js';
 
 export const habitsRouter = Router();
 
@@ -24,6 +31,8 @@ const selectAllHabitsOrdered = db.prepare(
   'SELECT id, archived_date FROM habits ORDER BY position ASC, id ASC'
 );
 const updatePosition = db.prepare('UPDATE habits SET position = ? WHERE id = ?');
+const insertCheck = db.prepare('INSERT OR IGNORE INTO checks (habit_id, date) VALUES (?, ?)');
+const deleteCheck = db.prepare('DELETE FROM checks WHERE habit_id = ? AND date = ?');
 
 function isNonEmptyString(v) {
   return typeof v === 'string' && v.trim().length > 0;
@@ -32,14 +41,6 @@ function isNonEmptyString(v) {
 function isPositiveInt(v) {
   return Number.isInteger(v) && v > 0;
 }
-
-habitsRouter.get('/', (req, res) => {
-  const month = req.query.month;
-  if (!isValidMonth(month)) {
-    return res.status(400).json({ error: 'Query param "month" (YYYY-MM) is required.' });
-  }
-  res.json(getHabitsForMonth(month));
-});
 
 habitsRouter.post('/', (req, res) => {
   const { name, goal, fullMonth = false } = req.body ?? {};
@@ -81,7 +82,9 @@ habitsRouter.patch('/:id', (req, res) => {
     return res.status(400).json({ error: 'name must be a non-empty string.' });
   }
   if (goal !== undefined && (!isPositiveInt(goal) || !isValidMonth(month))) {
-    return res.status(400).json({ error: 'goal (positive integer) and month (YYYY-MM) are required together.' });
+    return res
+      .status(400)
+      .json({ error: 'goal (positive integer) and month (YYYY-MM) are required together.' });
   }
   if (fullMonth !== undefined && (typeof fullMonth !== 'boolean' || !isValidMonth(month))) {
     return res.status(400).json({ error: 'fullMonth (boolean) and month (YYYY-MM) are required together.' });
@@ -148,26 +151,23 @@ habitsRouter.patch('/reorder/all', (req, res) => {
   res.json({ ok: true });
 });
 
-habitsRouter.post('/:id/checks/:date/toggle', (req, res) => {
+// Takes the wanted state instead of flipping the stored one, so a device that shows old
+// data cannot undo a check made somewhere else.
+habitsRouter.put('/:id/checks/:date', (req, res) => {
   const id = Number(req.params.id);
   const { date } = req.params;
-  if (!isValidDate(date)) {
-    return res.status(400).json({ error: 'date must be a real date in YYYY-MM-DD format.' });
+  const { done } = req.body ?? {};
+  if (!isValidDate(date) || typeof done !== 'boolean') {
+    return res.status(400).json({ error: 'date (YYYY-MM-DD) and done (boolean) are required.' });
   }
 
   const habit = selectHabitById.get(id);
   if (!habit) return res.status(404).json({ error: 'Habit not found.' });
 
-  if (!isDateEditable(habit, date)) {
+  if (!canSetCheck(habit, date, done)) {
     return res.status(403).json({ error: 'This day is not editable for this habit.' });
   }
 
-  const existing = db.prepare('SELECT id FROM checks WHERE habit_id = ? AND date = ?').get(id, date);
-  if (existing) {
-    db.prepare('DELETE FROM checks WHERE id = ?').run(existing.id);
-    res.json({ checked: false });
-  } else {
-    db.prepare('INSERT INTO checks (habit_id, date) VALUES (?, ?)').run(id, date);
-    res.json({ checked: true });
-  }
+  (done ? insertCheck : deleteCheck).run(id, date);
+  res.json(getHabitForMonth(habit, dateMonth(date)));
 });

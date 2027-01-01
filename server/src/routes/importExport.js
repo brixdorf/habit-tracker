@@ -28,8 +28,15 @@ function isArray(v) {
 
 importExportRouter.post('/import', (req, res) => {
   const snapshot = req.body ?? {};
-  if (!isArray(snapshot.habits) || !isArray(snapshot.habitGoals) || !isArray(snapshot.checks) || !isArray(snapshot.notes)) {
-    return res.status(400).json({ error: 'Invalid snapshot: expected habits, habitGoals, checks, notes arrays.' });
+  if (
+    !isArray(snapshot.habits) ||
+    !isArray(snapshot.habitGoals) ||
+    !isArray(snapshot.checks) ||
+    !isArray(snapshot.notes)
+  ) {
+    return res
+      .status(400)
+      .json({ error: 'Invalid snapshot: expected habits, habitGoals, checks, notes arrays.' });
   }
   if (snapshot.version !== EXPORT_VERSION) {
     return res.status(400).json({ error: `Unsupported export version: expected ${EXPORT_VERSION}.` });

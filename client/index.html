@@ -6,26 +6,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
     <title>Habit Tracker</title>
+    <meta name="theme-color" content="#133b2e" />
     <script>
-      // Apply the theme before first paint so a dark device never flashes the light theme.
-      // Mirrors ThemeContext: a saved 'light'/'dark' wins, otherwise follow the device.
-      (function () {
-        var saved = null;
-        try {
-          saved = localStorage.getItem('habit-tracker-theme-preference');
-        } catch (e) {}
-        var dark =
-          saved === 'dark' ||
-          (saved !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-        if (dark) document.documentElement.classList.add('dark');
-      })();
+      // Before the first paint, so a saved dark theme never flashes light. See theme.js.
+      try {
+        document.querySelector('meta[name="color-scheme"]').content =
+          localStorage.getItem('habit-tracker-theme-preference') ?? 'light dark';
+      } catch {}
     </script>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap"
-      rel="stylesheet"
-    />
   </head>
   <body>
     <div id="root"></div>

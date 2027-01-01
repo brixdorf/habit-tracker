@@ -1,9 +1,8 @@
 node_modules/
 dist/
 .env
-server/data/*.sqlite
-server/data/*.sqlite-journal
-server/data/*.sqlite-wal
-server/data/*.sqlite-shm
+server/data/
 *.log
 .DS_Store
+test-results/
+playwright-report/
